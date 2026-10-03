@@ -9,6 +9,7 @@ import { registerSovereignRoutes } from "./sovereignRoutes";
 import { attachTenantScope, getTenantLabFilter, enforceTenantOwnership, stampTenantLabId } from "./tenantScope";
 import { blockWriteForOversightRoles } from "./oversightGuard";
 import { sessionAnomalyDetector, cleanupStaleSessions } from "./securityGuardrails";
+import { pool } from "./db";
 
 type AppRole = "master_admin" | "lab_admin" | "lab_staff" | "doctor" | "citizen" | "auditor";
 
@@ -267,6 +268,20 @@ export async function registerRoutes(
 
   app.get("/api/healthz", (_req, res) => {
     res.json({ status: "ok", uptimeSec: Math.floor(process.uptime()) });
+  });
+  app.get("/api/readyz", async (_req, res) => {
+    const required = ["DATABASE_URL", "SESSION_SECRET", "NATIONAL_ID_ENCRYPTION_KEY"];
+    const missing = required.filter((name) => !process.env[name]);
+    if (missing.length > 0) {
+      return res.status(503).json({ status: "not_ready", reason: "configuration", missing });
+    }
+    try {
+      await pool.query("SELECT 1");
+      return res.json({ status: "ready", database: "ok" });
+    } catch (error) {
+      console.error("Readiness database check failed", error);
+      return res.status(503).json({ status: "not_ready", reason: "database_unavailable" });
+    }
   });
 
   // Staff info endpoint
